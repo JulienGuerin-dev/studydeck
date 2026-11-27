@@ -39,6 +39,9 @@ Au moins une carte doit exister dans le fichier (20 000 cartes maximum).
 ## Contenu des cartes (Markdown + LaTeX)
 - Gras `**…**`, italique `*…*`, titres `## …`, listes `- …` et `1. …`, tableaux `| a | b |`, blocs de code ``` ``` ```.
 - Formules : `$…$` dans le texte, `$$…$$` centré (aussi `\( … \)` et `\[ … \]`). Dans le JSON, **doublez les antislashs** : `"$\\frac{a}{b}$"`.
+- **Titre** : un recto qui commence par `## Titre` puis une ligne de question a pour titre cette ligne (affichée dans la bibliothèque, masquée pendant la révision). Sans `##`, le titre est la première phrase (jusqu'au premier « . », tabulation ou retour à la ligne).
+- **Ordre** : l'ordre des dossiers et des cartes du fichier est conservé à l'import (il sert à la révision « chronologique »).
+- Taille/alignement d'image (facultatif) : `![légende](media/schema.png#w=320&a=left)` — `w` = largeur en pixels, `a` = `left`, `right` ou `center`. L'application l'écrit elle-même quand vous redimensionnez une image.
 - Images : `![légende](media/schema.png)` avec le fichier dans l'archive sous `media/schema.png`. Un chemin `media/…` absent de l'archive provoque une erreur claire à l'import.
 - Les schémas, diagrammes et illustrations sont intégrés sous forme d'images (SVG accepté).
 - HTML brut : assaini automatiquement (scripts et attributs dangereux supprimés).

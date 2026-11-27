@@ -1,5 +1,6 @@
-import { db, deviceId, now, uuid } from '../db/db'
+import { db, deviceId, monotonicNow, now, uuid } from '../db/db'
 import type { Card, Folder } from '../db/types'
+import { compareFolders, sortCards } from './order'
 
 const live = <T extends { deletedAt: number | null }>(x: T) => x.deletedAt === null
 
@@ -120,7 +121,7 @@ export async function listCards(): Promise<Card[]> {
 export async function createCard(folderId: string, front: string, back: string): Promise<Card> {
   const f = await db.folders.get(folderId)
   if (!f || f.deletedAt !== null) throw new Error('Le dossier de destination est introuvable.')
-  const t = now()
+  const t = monotonicNow()
   const c: Card = {
     id: uuid(), folderId, front, back, createdAt: t, updatedAt: t, deletedAt: null, rev: 1, deviceId: await deviceId(),
   }
@@ -161,4 +162,81 @@ export async function duplicateCard(id: string): Promise<Card> {
   const c = await db.cards.get(id)
   if (!c || c.deletedAt !== null) throw new Error('Carte introuvable.')
   return createCard(c.folderId, c.front, c.back)
+}
+
+/* ---------------- Réorganisation ---------------- */
+
+/** Attribue des positions régulières (1000, 2000, …) : ne modifie que les cartes dont la position change. */
+async function renumberCards(order: Card[]) {
+  const dev = await deviceId()
+  const t = now()
+  for (const [i, c] of order.entries()) {
+    const pos = (i + 1) * 1000
+    if (c.pos !== pos) await db.cards.put({ ...c, pos, updatedAt: t, rev: c.rev + 1, deviceId: dev })
+  }
+}
+
+/**
+ * Place une carte avant ou après une autre carte du MÊME dossier. Une seule carte est modifiée (position fractionnaire
+ * entre ses voisines), ce qui limite les conflits de synchronisation ; si l'espace devient trop petit, le dossier est renuméroté.
+ */
+export async function reorderCard(cardId: string, targetId: string, where: 'before' | 'after') {
+  if (cardId === targetId) return
+  const c = await db.cards.get(cardId)
+  const t = await db.cards.get(targetId)
+  if (!c || !t || c.deletedAt !== null || t.deletedAt !== null) throw new Error('Carte introuvable.')
+  if (c.folderId !== t.folderId) throw new Error('Les cartes se réorganisent à l\'intérieur d\'un même dossier (utilisez « Déplacer » pour changer de dossier).')
+  const sibs = sortCards((await db.cards.where('folderId').equals(c.folderId).toArray()).filter((x) => x.deletedAt === null))
+  const rest = sibs.filter((x) => x.id !== cardId)
+  const idx = rest.findIndex((x) => x.id === targetId)
+  const at = where === 'before' ? idx : idx + 1
+  const prev = rest[at - 1]
+  const next = rest[at]
+  const key = (x: Card) => x.pos ?? x.createdAt
+  let pos: number
+  if (prev && next) pos = (key(prev) + key(next)) / 2
+  else if (prev) pos = key(prev) + 1000
+  else pos = key(next) - 1000
+  const tooClose = (prev && Math.abs(pos - key(prev)) < 0.01) || (next && Math.abs(pos - key(next)) < 0.01)
+  await db.transaction('rw', db.cards, db.meta, async () => {
+    if (tooClose) {
+      rest.splice(at, 0, c)
+      await renumberCards(rest)
+    } else {
+      await db.cards.put({ ...c, pos, updatedAt: now(), rev: c.rev + 1, deviceId: await deviceId() })
+    }
+  })
+}
+
+/** Monte (-1) ou descend (+1) une carte d'un cran dans son dossier. Retourne false si elle est déjà au bout. */
+export async function shiftCard(cardId: string, dir: -1 | 1): Promise<boolean> {
+  const c = await db.cards.get(cardId)
+  if (!c || c.deletedAt !== null) throw new Error('Carte introuvable.')
+  const sibs = sortCards((await db.cards.where('folderId').equals(c.folderId).toArray()).filter((x) => x.deletedAt === null))
+  const i = sibs.findIndex((x) => x.id === cardId)
+  const target = sibs[i + dir]
+  if (!target) return false
+  await reorderCard(cardId, target.id, dir < 0 ? 'before' : 'after')
+  return true
+}
+
+/** Monte (-1) ou descend (+1) un dossier parmi ses frères (ordre de la hiérarchie, donc de la révision chronologique). */
+export async function shiftFolder(folderId: string, dir: -1 | 1): Promise<boolean> {
+  const f = await db.folders.get(folderId)
+  if (!f || f.deletedAt !== null) throw new Error('Dossier introuvable.')
+  const all = (await db.folders.toArray()).filter((x) => x.deletedAt === null)
+  const ids = new Set(all.map((x) => x.id))
+  const sibs = all.filter((x) => (x.parentId && ids.has(x.parentId) ? x.parentId : null) === (f.parentId && ids.has(f.parentId) ? f.parentId : null)).sort(compareFolders)
+  const i = sibs.findIndex((x) => x.id === folderId)
+  if (!sibs[i + dir]) return false
+  ;[sibs[i], sibs[i + dir]] = [sibs[i + dir], sibs[i]]
+  const dev = await deviceId()
+  const t = now()
+  await db.transaction('rw', db.folders, db.meta, async () => {
+    for (const [k, x] of sibs.entries()) {
+      const pos = (k + 1) * 1000
+      if (x.pos !== pos) await db.folders.put({ ...x, pos, updatedAt: t, rev: x.rev + 1, deviceId: dev })
+    }
+  })
+  return true
 }

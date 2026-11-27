@@ -1,7 +1,7 @@
 // Format d'échange .studydeck (voir docs/FORMAT_STUDYDECK.md).
 // Séparé du stockage interne : l'import convertit, l'export reconstruit.
 
-import { db, deviceId, now, uuid } from '../db/db'
+import { db, deviceId, monotonicNow, now, uuid } from '../db/db'
 import { sha256Hex } from '../db/hash'
 import type { Card, Folder } from '../db/types'
 import { EXT_BY_MIME, mimeFromName, referencedHashes } from '../domain/media'
@@ -133,7 +133,8 @@ async function resolveMedia(text: string, label: string, ctx: Ctx): Promise<stri
   const re = /(?<=[("'])media\/[^\s)"']+/g
   const found = [...new Set(text.match(re) ?? [])]
   let out = text
-  for (const p of found) {
+  for (const full of found) {
+    const [p, frag] = [full.split('#')[0], full.includes('#') ? full.slice(full.indexOf('#')) : '']
     let h = ctx.pathToHash.get(p)
     if (!h) {
       const data = ctx.files[p]
@@ -144,7 +145,7 @@ async function resolveMedia(text: string, label: string, ctx: Ctx): Promise<stri
       ctx.pathToHash.set(p, h)
       ctx.media.set(h, { mime, data })
     }
-    out = out.split(p).join(`media:${h}`)
+    out = out.split(full).join(`media:${h}${frag}`)
   }
   return out
 }
@@ -196,13 +197,17 @@ export async function importDraft(draft: Draft, dest: ImportDestination): Promis
   const cards: Card[] = []
   const usedTexts: string[] = []
 
-  const mkFolder = (name: string, parentId: string | null): Folder => {
+  // L'ordre du fichier est conservé : dossiers numérotés par fratrie (pos), cartes à horodatage croissant
+  const siblings = new Map<string | null, number>()
+  const mkFolder = (name: string, parentId: string | null, ordered = false): Folder => {
     const f: Folder = { id: uuid(), parentId, name, createdAt: t, updatedAt: t, deletedAt: null, rev: 1, deviceId: dev }
+    if (ordered) { const n = (siblings.get(parentId) ?? 0) + 1; siblings.set(parentId, n); f.pos = n * 1000 }
     folders.push(f)
     return f
   }
   const mkCard = (c: DraftCard, folderId: string) => {
-    cards.push({ id: uuid(), folderId, front: c.front, back: c.back, createdAt: t, updatedAt: t, deletedAt: null, rev: 1, deviceId: dev })
+    const at = monotonicNow()
+    cards.push({ id: uuid(), folderId, front: c.front, back: c.back, createdAt: at, updatedAt: at, deletedAt: null, rev: 1, deviceId: dev })
     usedTexts.push(c.front, c.back)
   }
 
@@ -222,7 +227,7 @@ export async function importDraft(draft: Draft, dest: ImportDestination): Promis
     for (const c of draft.rootCards) mkCard(c, base!)
     const walk = (fs: DraftFolder[], parent: string | null) => {
       for (const f of fs) {
-        const nf = mkFolder(f.name, parent)
+        const nf = mkFolder(f.name, parent, true)
         for (const c of f.cards) mkCard(c, nf.id)
         walk(f.folders, nf.id)
       }

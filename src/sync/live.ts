@@ -5,7 +5,7 @@
 // ce qui garantit que les deux bibliothèques finissent identiques.
 
 import { deviceId } from '../db/db'
-import { applyImport, exportSyncFile, planImport, purgeTombstones, readSyncFile, selfName, type ApplyResult, type SyncPlan } from './engine'
+import { applyImport, exportSyncFile, planImport, purgeTombstones, readSyncFile, selfName, SYNC_SCHEMA, type ApplyResult, type SyncPlan } from './engine'
 import type { Wire } from './wire'
 
 export type Resolutions = Record<string, 'local' | 'remote'>
@@ -25,9 +25,9 @@ export function swapResolutions(r: Resolutions): Resolutions {
 }
 
 async function hello(wire: Wire): Promise<{ id: string; name: string }> {
-  wire.sendJson({ t: 'hello', v: 2, id: await deviceId(), name: await selfName() })
+  wire.sendJson({ t: 'hello', v: SYNC_SCHEMA, id: await deviceId(), name: await selfName() })
   const h = await wire.nextJson('hello', 15_000)
-  if (h.v !== 2) throw new Error('L\'autre appareil utilise une version différente de StudyDeck. Mettez à jour les deux appareils avant de synchroniser.')
+  if (h.v !== SYNC_SCHEMA) throw new Error('L\'autre appareil utilise une version différente de StudyDeck. Mettez à jour les deux appareils avant de synchroniser.')
   return { id: String(h.id), name: String(h.name) }
 }
 

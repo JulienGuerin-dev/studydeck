@@ -32,7 +32,7 @@ function Shell() {
         {!lib.ready ? <p className="muted pad">Chargement…</p> : (<>
           {page === 'home' && <Home go={(p) => setPage(p)} reviewScope={startReview} />}
           {page === 'library' && <Library onReview={(s) => startReview(s)} />}
-          {page === 'review' && <Review key={review.key} initialScope={review.scope} autoStart={review.auto ? 'due' : null} onDone={() => setPage('home')} />}
+          {page === 'review' && <Review key={review.key} initialScope={review.scope} onDone={() => setPage('home')} />}
           {page === 'stats' && <Stats />}
           {page === 'data' && <Data />}
         </>)}

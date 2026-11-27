@@ -46,6 +46,14 @@ export const allTables = () => [
 export const uuid = (): string => crypto.randomUUID()
 export const now = (): number => Date.now()
 
+let lastStamp = 0
+/** Horodatage strictement croissant : deux cartes créées dans la même milliseconde gardent leur ordre de création. */
+export function monotonicNow(): number {
+  const t = Date.now()
+  lastStamp = t > lastStamp ? t : lastStamp + 1
+  return lastStamp
+}
+
 export async function getMeta<T>(key: string): Promise<T | undefined> {
   return (await db.meta.get(key))?.value as T | undefined
 }

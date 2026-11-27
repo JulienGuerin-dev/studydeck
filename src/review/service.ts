@@ -1,6 +1,7 @@
 import { db, deviceId, now, uuid } from '../db/db'
 import type { Card, ReviewEvent, Session } from '../db/types'
 import { descendantIds, folderPath, listFolders } from '../domain/folders'
+import { orderedCardIds } from '../domain/order'
 import { autoArchive, kindOf, rootOf } from '../domain/subjects'
 import { recomputeScheduling } from './scheduling'
 import { ReviewSession } from './session'
@@ -49,12 +50,19 @@ export interface LiveSession {
   eventIds: (string | null)[]
 }
 
-export async function startSession(scope: ScopeId, mode: 'due' | 'free', cardIds: string[]): Promise<LiveSession> {
+export type CardOrder = 'random' | 'chrono'
+
+export async function startSession(scope: ScopeId, mode: 'due' | 'free', cardIds: string[], order: CardOrder = 'random'): Promise<LiveSession> {
   const all = await cardsInScope(null)
-  const chosen = all.filter((c) => cardIds.includes(c.id))
+  const wanted = new Set(cardIds)
+  const chosen = all.filter((c) => wanted.has(c.id))
+  // Ordre chronologique = ordre de la hiérarchie de la bibliothèque (dossiers, puis cartes de chaque dossier)
+  const ids = order === 'chrono'
+    ? orderedCardIds(await listFolders(), all, null).filter((id) => wanted.has(id))
+    : cardIds
   const kinds = await kindsByCard(chosen)
   const ungraded = chosen.filter((c) => kinds.get(c.id) !== 'learning').map((c) => c.id)
-  const logic = new ReviewSession(cardIds, Math.random, ungraded)
+  const logic = new ReviewSession(ids, Math.random, ungraded, order === 'chrono')
   const id = uuid()
   const startedAt = now()
   const rec: Session = {

@@ -1,7 +1,7 @@
 // Logique pure d'une session de révision (aucune dépendance à la base ou à l'interface).
 //
 // Règles :
-//  - ordre aléatoire pour la première présentation de chaque carte ;
+//  - ordre aléatoire (ou chronologique au choix) pour la première présentation de chaque carte ;
 //  - une carte correcte quitte la session ; une carte incorrecte rejoint la file de reprise ;
 //  - quand toutes les cartes ont été vues une fois, la file de reprise est reprise jusqu'à ce que chaque carte
 //    ait été répondue correctement ;
@@ -49,11 +49,15 @@ export class ReviewSession {
   private done = new Set<string>()
   private viewed = new Set<string>()
 
-  constructor(cardIds: string[], rng: Rng = Math.random, ungraded: Iterable<string> = []) {
+  /**
+   * @param ordered false (défaut) : ordre aléatoire ; true : l'ordre de `cardIds` est conservé (révision chronologique).
+   * Dans les deux cas, les cartes ratées sont reprises à la fin.
+   */
+  constructor(cardIds: string[], rng: Rng = Math.random, ungraded: Iterable<string> = [], ordered = false) {
     const unique = [...new Set(cardIds)]
     this.selected = unique.length
     this.ungraded = new Set(ungraded)
-    this.firstQueue = shuffle(unique, rng)
+    this.firstQueue = ordered ? unique : shuffle(unique, rng)
   }
 
   current(): Presentation | null {

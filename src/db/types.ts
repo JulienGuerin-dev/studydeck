@@ -15,6 +15,7 @@ export interface Folder {
   kind?: SubjectKind // significatif seulement pour une matière (racine)
   emoji?: string // personnalisation (accueil)
   color?: string // personnalisation (accueil), ex. « #7c9cff »
+  pos?: number // position parmi les dossiers frères (absent = ordre alphabétique, après les dossiers placés)
 }
 
 export interface Card {
@@ -27,6 +28,7 @@ export interface Card {
   deletedAt: number | null
   rev: number
   deviceId: string
+  pos?: number // position dans le dossier (absent = ordre de création)
 }
 
 /** Événement de révision : immuable, jamais modifié ni supprimé. */

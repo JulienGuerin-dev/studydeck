@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import type { Card, Folder, ReviewEvent, Scheduling, Session } from '../db/types'
 import { buildStats, type StatsBundle } from '../stats/stats'
+import { compareFolders, orderedCardIds, sortCards } from '../domain/order'
 
 export interface Library {
   ready: boolean
@@ -14,12 +15,14 @@ export interface Library {
   stats: StatsBundle
   children: (parentId: string | null) => Folder[]
   byId: Map<string, Folder>
+  /** Cartes d'un dossier, dans l'ordre choisi. */
+  cardsOf: (folderId: string) => Card[]
+  /** Cartes d'un périmètre (null = tout) dans l'ordre de la hiérarchie : dossier, puis sous-dossiers. */
+  ordered: (scope: string | null) => Card[]
 }
 
 const Ctx = createContext<Library | null>(null)
 export const useLibrary = () => useContext(Ctx)!
-
-const byName = (a: Folder, b: Folder) => a.name.localeCompare(b.name, 'fr', { numeric: true })
 
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const folders = useLiveQuery(() => db.folders.toArray().then((a) => a.filter((f) => f.deletedAt === null)))
@@ -38,15 +41,20 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     const f = folders ?? [], c = cards ?? [], e = events ?? [], s = scheds ?? []
     const kids = new Map<string | null, Folder[]>()
     for (const x of f) kids.set(x.parentId, [...(kids.get(x.parentId) ?? []), x])
-    for (const list of kids.values()) list.sort(byName)
+    for (const list of kids.values()) list.sort(compareFolders)
     const ids = new Set(f.map((x) => x.id))
     // Un dossier dont le parent est introuvable est affiché à la racine (la réparation corrigera la base)
-    const roots = f.filter((x) => x.parentId === null || !ids.has(x.parentId)).sort(byName)
+    const roots = f.filter((x) => x.parentId === null || !ids.has(x.parentId)).sort(compareFolders)
+    const byFolder = new Map<string, Card[]>()
+    for (const x of c) byFolder.set(x.folderId, [...(byFolder.get(x.folderId) ?? []), x])
+    const cardById = new Map(c.map((x) => [x.id, x]))
     return {
       ready, folders: f, cards: c, events: e, scheds: s, sessions: sessions ?? [],
       stats: buildStats(f, c, e, s, Date.now()),
       children: (p) => (p === null ? roots : kids.get(p) ?? []),
       byId: new Map(f.map((x) => [x.id, x])),
+      cardsOf: (id) => sortCards(byFolder.get(id) ?? []),
+      ordered: (scope) => orderedCardIds(f, c, scope).map((id) => cardById.get(id)!),
     }
   }, [ready, folders, cards, events, scheds, sessions, tick])
 

@@ -61,3 +61,16 @@ Connexion WebRTC avec **75 s** entre la réponse de l'invité et sa saisie sur l
 
 ## Non vérifié sur le matériel
 Safari iOS réel (délai de connexion, copier/partager, animations des créatures, batterie), ouverture du brouillon d'e-mail sous Windows.
+
+---
+# Mise à jour v1.3
+
+## Tests automatisés : 97 / 97
+Nouveaux : ordre de la hiérarchie, monter/descendre dossiers et cartes (dont renumérotation après 40 insertions au même endroit), session chronologique, titres (« ## », première phrase, nombres, formules, puces, images), paramètres d'images dans le Markdown et passage par l'export/import `.studydeck`, **ordre du fichier conservé à l'import**, synchronisation des positions (sans conflit artificiel), rendu des images redimensionnées.
+Défaut corrigé grâce aux tests : des cartes créées dans la même milliseconde (import) avaient un ordre aléatoire → horodatage strictement croissant.
+
+## Application réelle (Electron)
+Titres affichés dans la bibliothèque, ▼ qui réordonne, mode Défilement : clic sur une face → édition, **enregistrement automatique** vérifié en base, **image collée puis redimensionnée à la poignée** (#w=311) et alignée à gauche (flottement CSS appliqué), clic ailleurs → validation, révision chronologique (premier recto = premier de la bibliothèque, titre masqué). Aucune erreur console.
+
+## Non vérifié sur le matériel
+Glisser-déposer de cartes et redimensionnement d'image au doigt sur iPhone (les boutons ▲ ▼ et la poignée tactile sont prévus pour cela), performances du mode Défilement sur de très gros dossiers.

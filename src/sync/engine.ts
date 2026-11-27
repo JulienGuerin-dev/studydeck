@@ -16,7 +16,7 @@ import { recomputeScheduling } from '../review/scheduling'
 
 export const SYNC_FORMAT = 'studysync'
 /** Version du modèle de données : les deux appareils doivent être à la même version pour se synchroniser. */
-export const SYNC_SCHEMA = 2
+export const SYNC_SCHEMA = 3
 export const ABSENT = 'absent'
 
 export type Entity = Folder | Card
@@ -46,6 +46,7 @@ export async function entityHash(kind: EntityKind, e: Entity): Promise<string> {
   const payload = kind === 'card'
     ? ['card', (e as Card).folderId, (e as Card).front, (e as Card).back, deleted]
     : ['folder', (e as Folder).parentId, (e as Folder).name, deleted]
+  if (kind === 'card' && (e as Card).pos !== undefined) payload.push({ p: String((e as Card).pos) } as never)
   if (kind === 'folder') {
     const f = e as Folder
     // « learning » et absence de type sont équivalents ; les champs vides n'entrent pas dans l'empreinte
@@ -53,6 +54,7 @@ export async function entityHash(kind: EntityKind, e: Entity): Promise<string> {
     if (f.kind && f.kind !== 'learning') extra.k = f.kind
     if (f.emoji) extra.e = f.emoji
     if (f.color) extra.c = f.color
+    if (f.pos !== undefined) extra.o = String(f.pos)
     if (Object.keys(extra).length) payload.push(extra as never)
   }
   return sha256Hex(JSON.stringify(payload))
@@ -142,6 +144,14 @@ export async function readSyncFile(bytes: Uint8Array): Promise<{ ok: boolean; er
   return { ok: true, errors: [], loaded: { pkg, media } }
 }
 
+/** Même contenu, aux réglages d'affichage / de rangement près. */
+function sameContent(kind: EntityKind, a: Entity, b: Entity): boolean {
+  if ((a.deletedAt !== null) !== (b.deletedAt !== null)) return false
+  if (kind === 'card') return (a as Card).folderId === (b as Card).folderId && (a as Card).front === (b as Card).front && (a as Card).back === (b as Card).back
+  const fa = a as Folder, fb = b as Folder
+  return fa.parentId === fb.parentId && fa.name === fb.name && (fa.kind ?? 'learning') === (fb.kind ?? 'learning')
+}
+
 /* ------------------------------ Plan ------------------------------ */
 
 export interface PlanItem {
@@ -153,6 +163,8 @@ export interface PlanItem {
   remoteHash: string
   local: Entity | null
   remote: Entity | null
+  /** Écart purement cosmétique (position, emoji, couleur) : résolu automatiquement, sans conflit ni version écartée. */
+  cosmetic?: boolean
 }
 
 export interface SyncPlan {
@@ -198,8 +210,15 @@ export async function planImport(loaded: LoadedPackage): Promise<SyncPlan> {
     if (!l && r && r.data.deletedAt !== null) action = 'noop'
     if (action === 'noop') { if (L !== ABSENT) noopHashes[key] = L; continue }
     const [kind, id] = key.split('|') as [EntityKind, string]
+    let cosmetic = false
+    if (action === 'conflict' && l && r && sameContent(kind, l.e, r.data)) {
+      // Seules la position / l'emoji / la couleur diffèrent : on garde la version la plus récente (départage par appareil)
+      cosmetic = true
+      const remoteWins = r.data.updatedAt > l.e.updatedAt || (r.data.updatedAt === l.e.updatedAt && r.data.deviceId > l.e.deviceId)
+      action = remoteWins ? 'takeRemote' : 'keepLocal'
+    }
     items.push({
-      key, kind, id, action, localHash: L, remoteHash: R, local: l?.e ?? null, remote: r?.data ?? null,
+      key, kind, id, action, localHash: L, remoteHash: R, local: l?.e ?? null, remote: r?.data ?? null, cosmetic,
     })
   }
 
@@ -277,7 +296,7 @@ export async function applyImport(
         // Ma version avait des changements que l'autre appareil a déjà vus et dépassés : je la garde en récupération.
         if (it.remote) {
           if (it.local && it.localHash !== ABSENT) {
-            const hadOwnChanges = !(await isLocalUnchanged(it, peer.id))
+            const hadOwnChanges = !it.cosmetic && !(await isLocalUnchanged(it, peer.id))
             if (hadOwnChanges) await keepDiscarded('remote')
           }
           await put(it.remote)

@@ -9,6 +9,8 @@ import type { Card, Folder } from '../db/types'
 import type { CardStats } from '../stats/stats'
 import { CardEditor } from './Editor'
 import { Modal, confirmAsk, folderAsk, promptAsk, toast } from './dialogs'
+import { CompactList, ScrollList, statusOf } from './CardViews'
+import { shiftFolder } from '../domain/folders'
 import { plainPreview } from './markdown'
 import { Rich } from './Rich'
 import { useLibrary, pathOf, FolderSelect, type Library as Lib } from './store'
@@ -19,17 +21,6 @@ import { StyleEditor, askChangeKind } from './StyleEditor'
 
 const fmtDate = (t: number | null) => (t ? new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const pct = (x: number | null) => (x === null ? '—' : `${Math.round(x * 100)} %`)
-
-function statusOf(s?: CardStats): { label: string; cls: string } {
-  if (!s) return { label: '', cls: 'tag' }
-  if (s.kind === 'hobbit') return { label: 'Loisir', cls: 'tag' }
-  if (s.kind === 'archive') return { label: 'Archivée', cls: 'tag ok' }
-  if (s.graduated) return { label: 'Terminée', cls: 'tag ok' }
-  if (!s.reviewed) return { label: 'Nouvelle', cls: 'tag' }
-  if (s.difficult) return { label: `Étape ${s.level} · difficile`, cls: 'tag bad' }
-  if (s.due) return { label: `À réviser · étape ${s.level}`, cls: 'tag warn' }
-  return { label: `Étape ${s.level}`, cls: 'tag' }
-}
 
 export function Library({ onReview }: { onReview: (scope: string | null) => void }) {
   const lib = useLibrary()
@@ -42,6 +33,8 @@ export function Library({ onReview }: { onReview: (scope: string | null) => void
   const [subject, setSubject] = useState<string | null>(null)
   const [recursive, setRecursive] = useState(true)
   const [styling, setStyling] = useState<Folder | null>(null)
+  const [viewMode, setViewMode] = useState<'compact' | 'scroll'>(() => (localStorage.getItem('studydeck.libMode') === 'scroll' ? 'scroll' : 'compact'))
+  const setMode = (m: 'compact' | 'scroll') => { setViewMode(m); localStorage.setItem('studydeck.libMode', m) }
   const [showArchives, setShowArchives] = useState(false)
 
   const sel = selected ? lib.byId.get(selected) : undefined
@@ -92,32 +85,40 @@ export function Library({ onReview }: { onReview: (scope: string | null) => void
 
   /* --- cartes à afficher --- */
   const cardsShown = useMemo(() => {
-    let list: Card[] = lib.cards
-    const q = query.trim().toLowerCase()
+    const order = new Map(lib.ordered(null).map((c, i) => [c.id, i]))
+    const byOrder = (list: Card[]) => list.slice().sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
+    const inside = (root: string) => {
+      const ids = new Set<string>()
+      const walk = (id: string) => { ids.add(id); lib.children(id).forEach((c) => walk(c.id)) }
+      walk(root)
+      return ids
+    }
     if (searching) {
-      if (subject) {
-        const roots = new Set<string>()
-        const walk = (id: string) => { roots.add(id); lib.children(id).forEach((c) => walk(c.id)) }
-        walk(subject)
-        list = list.filter((c) => roots.has(c.folderId))
-      }
-      if (q) {
-        list = list.filter((c) =>
-          c.front.toLowerCase().includes(q) || c.back.toLowerCase().includes(q) || pathOf(lib, c.folderId).toLowerCase().includes(q))
-      }
+      let list: Card[] = lib.cards
+      const q = query.trim().toLowerCase()
+      if (subject) { const ids = inside(subject); list = list.filter((c) => ids.has(c.folderId)) }
+      if (q) list = list.filter((c) => c.front.toLowerCase().includes(q) || c.back.toLowerCase().includes(q) || pathOf(lib, c.folderId).toLowerCase().includes(q))
       if (filter === 'due') list = list.filter((c) => lib.stats.cards.get(c.id)?.due)
       if (filter === 'difficult') list = list.filter((c) => lib.stats.cards.get(c.id)?.difficult)
       if (filter === 'new') list = list.filter((c) => !lib.stats.cards.get(c.id)?.reviewed)
-    } else if (sel) {
-      if (recursive) {
-        const ids = new Set<string>()
-        const walk = (id: string) => { ids.add(id); lib.children(id).forEach((c) => walk(c.id)) }
-        walk(sel.id)
-        list = list.filter((c) => ids.has(c.folderId))
-      } else list = list.filter((c) => c.folderId === sel.id)
-    } else list = []
-    return list.slice().sort((a, b) => pathOf(lib, a.folderId).localeCompare(pathOf(lib, b.folderId), 'fr') || a.createdAt - b.createdAt)
+      return byOrder(list)
+    }
+    if (!sel) return []
+    return recursive ? lib.ordered(sel.id) : lib.cardsOf(sel.id)
   }, [lib, query, filter, subject, sel, recursive, searching])
+
+  // Fonction (et non composant) : un composant défini ici serait recréé à chaque rendu et perdrait l'état d'édition
+  const renderCards = (cards: Card[], showPath: boolean, canReorder: boolean) => (
+    <>
+      <div className="seg view-seg" role="group" aria-label="Affichage des cartes">
+        <button className={viewMode === 'compact' ? 'on' : ''} onClick={() => setMode('compact')}>Liste compacte</button>
+        <button className={viewMode === 'scroll' ? 'on' : ''} onClick={() => setMode('scroll')}>Défilement (modification directe)</button>
+      </div>
+      {viewMode === 'compact'
+        ? <CompactList cards={cards} lib={lib} showPath={showPath} canReorder={canReorder} onEdit={(id) => setEditor({ cardId: id })} onView={setViewing} />
+        : <ScrollList cards={cards} lib={lib} showPath={showPath} canReorder={canReorder} />}
+    </>
+  )
 
   return (
     <div className="split">
@@ -158,7 +159,7 @@ export function Library({ onReview }: { onReview: (scope: string | null) => void
         {searching ? (
           <>
             <h2>{cardsShown.length} résultat{cardsShown.length > 1 ? 's' : ''}</h2>
-            <CardList cards={cardsShown} lib={lib} showPath onEdit={(id) => setEditor({ cardId: id })} onView={setViewing} />
+            {renderCards(cardsShown, true, false)}
           </>
         ) : !sel ? (
           <div className="empty">
@@ -193,6 +194,8 @@ export function Library({ onReview }: { onReview: (scope: string | null) => void
               <button onClick={() => rename(sel)}>Renommer</button>
               <button onClick={() => setStyling(sel)}>Personnaliser</button>
               <button onClick={() => move(sel)}>Déplacer</button>
+              <button onClick={() => void shiftFolder(sel.id, -1).catch((e) => toast((e as Error).message, 'err'))} title="Place ce dossier avant le précédent (ordre de la révision chronologique)">↑ Monter</button>
+              <button onClick={() => void shiftFolder(sel.id, 1).catch((e) => toast((e as Error).message, 'err'))}>↓ Descendre</button>
               <button onClick={() => exportFolder(sel)}>Exporter</button>
               <button className="danger-outline" onClick={() => remove(sel)}>Supprimer</button>
             </div>
@@ -206,7 +209,7 @@ export function Library({ onReview }: { onReview: (scope: string | null) => void
               </div>
             )}
             <label className="check"><input type="checkbox" checked={recursive} onChange={(e) => setRecursive(e.target.checked)} /> Inclure les cartes des sous-dossiers</label>
-            <CardList cards={cardsShown} lib={lib} showPath={recursive} onEdit={(id) => setEditor({ cardId: id })} onView={setViewing} />
+            {renderCards(cardsShown, recursive, true)}
           </>
         )}
       </section>
@@ -242,47 +245,6 @@ function TreeNode({ f, lib, depth, open, toggle, selected, onSelect }: {
         <ul>{kids.map((k) => <TreeNode key={k.id} f={k} lib={lib} depth={depth + 1} open={open} toggle={toggle} selected={selected} onSelect={onSelect} />)}</ul>
       )}
     </li>
-  )
-}
-
-function CardList({ cards, lib, showPath, onEdit, onView }: {
-  cards: Card[]; lib: Lib; showPath: boolean; onEdit: (id: string) => void; onView: (id: string) => void
-}) {
-  const [limit, setLimit] = useState(100)
-  if (!cards.length) return <p className="muted pad">Aucune carte à afficher.</p>
-  const move = async (c: Card) => {
-    const r = await folderAsk({ title: 'Déplacer la carte', initial: c.folderId, okLabel: 'Déplacer' })
-    if (r?.id) { try { await moveCard(c.id, r.id) } catch (e) { toast((e as Error).message, 'err') } }
-  }
-  const dup = async (c: Card) => { try { await duplicateCard(c.id); toast('Carte dupliquée') } catch (e) { toast((e as Error).message, 'err') } }
-  const del = async (c: Card) => {
-    if (await confirmAsk({ title: 'Supprimer la carte ?', message: `« ${plainPreview(c.front, 80)} »`, danger: true, okLabel: 'Supprimer' })) await deleteCard(c.id)
-  }
-  return (
-    <>
-      <ul className="cards">
-        {cards.slice(0, limit).map((c) => {
-          const st = statusOf(lib.stats.cards.get(c.id))
-          return (
-            <li key={c.id} className="card-row">
-              <button className="card-main" onClick={() => onView(c.id)}>
-                <span className="card-front">{plainPreview(c.front, 160)}</span>
-                <span className="card-sub">{plainPreview(c.back, 100)}</span>
-                {showPath && <span className="card-path">{pathOf(lib, c.folderId)}</span>}
-              </button>
-              <span className={st.cls}>{st.label}</span>
-              <div className="row-actions">
-                <button className="small" onClick={() => onEdit(c.id)}>Modifier</button>
-                <button className="small" onClick={() => move(c)}>Déplacer</button>
-                <button className="small" onClick={() => dup(c)}>Dupliquer</button>
-                <button className="small danger-outline" onClick={() => del(c)}>Supprimer</button>
-              </div>
-            </li>
-          )
-        })}
-      </ul>
-      {cards.length > limit && <button onClick={() => setLimit(limit + 100)}>Afficher plus ({cards.length - limit})</button>}
-    </>
   )
 }
 

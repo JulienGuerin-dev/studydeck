@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { deleteCard } from '../domain/folders'
 import { LEVELS } from '../review/levels'
-import { answerCard, cardsInScope, dueCardsInScope, endSession, scopeLabel, startSession, undoLast, type LiveSession } from '../review/service'
+import { answerCard, cardsInScope, dueCardsInScope, endSession, scopeLabel, startSession, undoLast, type CardOrder, type LiveSession } from '../review/service'
+import { reviewFront } from '../domain/title'
 import { CardEditor } from './Editor'
 import { Rich } from './Rich'
 import { FolderSelect, useLibrary } from './store'
@@ -15,7 +16,7 @@ const fmtDur = (ms: number) => {
   return s >= 60 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s` : `${s} s`
 }
 
-export function Review({ initialScope, autoStart, onDone }: { initialScope?: string | null; autoStart?: 'due' | null; onDone: () => void }) {
+export function Review({ initialScope, onDone }: { initialScope?: string | null; onDone: () => void }) {
   const lib = useLibrary()
   const [phase, setPhase] = useState<Phase>('setup')
   const [scope, setScope] = useState<string | null>(initialScope ?? null)
@@ -25,6 +26,8 @@ export function Review({ initialScope, autoStart, onDone }: { initialScope?: str
   const [summary, setSummary] = useState<Summary | null>(null)
   const [label, setLabel] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
+  const [order, setOrder] = useState<CardOrder>(() => (localStorage.getItem('studydeck.reviewOrder') === 'chrono' ? 'chrono' : 'random'))
+  const pickOrder = (o: CardOrder) => { setOrder(o); localStorage.setItem('studydeck.reviewOrder', o) }
   const [, force] = useReducer((x: number) => x + 1, 0)
   const lock = useRef(false)
   // Geste tactile : glisser vers la droite = correct, vers la gauche = incorrect
@@ -47,16 +50,11 @@ export function Review({ initialScope, autoStart, onDone }: { initialScope?: str
     const cards = mode === 'due' ? await dueCardsInScope(scope) : await cardsInScope(scope)
     if (!cards.length) { toast('Aucune carte à réviser dans ce périmètre.', 'err'); return }
     try {
-      const s = await startSession(scope, mode, cards.map((c) => c.id))
+      const s = await startSession(scope, mode, cards.map((c) => c.id), order)
       setLabel(await scopeLabel(scope))
       setSession(s); setRevealed(false); setPhase('run')
     } catch (e) { toast((e as Error).message, 'err') }
-  }, [scope])
-
-  const auto = useRef(false)
-  useEffect(() => {
-    if (autoStart && !auto.current && lib.ready) { auto.current = true; void begin(autoStart) }
-  }, [autoStart, lib.ready, begin])
+  }, [scope, order])
 
   const finish = useCallback(async (s: LiveSession, finished: boolean) => {
     const { session: rec, archived } = await endSession(s)
@@ -156,6 +154,13 @@ export function Review({ initialScope, autoStart, onDone }: { initialScope?: str
             <div><b>{dueCount}</b><span>à réviser</span></div>
             <div><b>{learningCards.filter((c) => !lib.stats.cards.get(c.id)?.reviewed).length}</b><span>jamais révisées</span></div>
           </div>
+          <fieldset className="order-choice">
+            <legend>Ordre des cartes</legend>
+            <label className={order === 'random' ? 'on' : ''}><input type="radio" name="order" checked={order === 'random'} onChange={() => pickOrder('random')} />
+              <span><strong>Aléatoire</strong><small>Les cartes sont mélangées.</small></span></label>
+            <label className={order === 'chrono' ? 'on' : ''}><input type="radio" name="order" checked={order === 'chrono'} onChange={() => pickOrder('chrono')} />
+              <span><strong>Chronologique</strong><small>Dans l'ordre de la bibliothèque : cartes du dossier, puis de chaque sous-dossier.</small></span></label>
+          </fieldset>
           <div className="actions">
             <button className="primary big" disabled={!dueCount} onClick={() => begin('due')}>Réviser les cartes dues ({dueCount})</button>
             <button className="big" disabled={!scopeCards.length} onClick={() => begin('free')}>Révision libre ({scopeCards.length})</button>
@@ -241,7 +246,7 @@ export function Review({ initialScope, autoStart, onDone }: { initialScope?: str
         {pres.graded && dx > 40 && <div className="swipe-label ok">Correct</div>}
         {pres.graded && dx < -40 && <div className="swipe-label bad">Incorrect</div>}
         <div className="face-label">Recto</div>
-        <div className="face big-face"><Rich text={card.front} /></div>
+        <div className="face big-face"><Rich text={reviewFront(card.front)} /></div>
         {revealed && (<>
           <div className="face-label sep">Verso</div>
           <div className="face big-face answer"><Rich text={card.back} /></div>

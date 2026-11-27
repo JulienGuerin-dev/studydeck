@@ -23,7 +23,7 @@ describe('Rendu Markdown + LaTeX', () => {
   })
   it('conserve les références d\'images locales et assainit le HTML dangereux', () => {
     const html = renderMarkdown(`![x](media:${H}) <script>alert(1)</script> <img src=x onerror=alert(1)> [l](javascript:alert(1))`)
-    expect(html).toContain(`src="media:${H}"`)
+    expect(html).toContain(`data-src="media:${H}"`)
     expect(html).not.toContain('<script')
     expect(html).not.toContain('onerror')
     expect(html).not.toContain('javascript:')
@@ -31,5 +31,14 @@ describe('Rendu Markdown + LaTeX', () => {
   it('génère un aperçu texte court', () => {
     expect(plainPreview('## Titre **gras** ![i](media:x)')).toBe('Titre gras [image]')
     expect(plainPreview('x'.repeat(300), 50).length).toBe(50)
+  })
+})
+
+describe('Images redimensionnées', () => {
+  it('conserve la taille et l\'alignement dans la référence d\'image', () => {
+    const h = 'c'.repeat(64)
+    const html = renderMarkdown(`![x](media:${h}#w=240&a=left) texte à côté`)
+    expect(html).toContain(`data-src="media:${h}#w=240&amp;a=left"`)
+    expect(html).toContain('texte à côté')
   })
 })

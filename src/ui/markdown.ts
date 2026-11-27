@@ -31,13 +31,16 @@ export function extractMath(src: string): { text: string; maths: Math[] } {
   return { text, maths }
 }
 
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
 const URI_OK = /^(?:(?:https?|media|mailto):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i
 
 export function renderMarkdown(src: string): string {
   const { text, maths } = extractMath(src ?? '')
   const raw = marked.parse(text, { async: false }) as string
   const clean = DOMPurify.sanitize(raw, { ALLOWED_URI_REGEXP: URI_OK, FORBID_TAGS: ['style', 'form', 'input', 'iframe'] })
-  return clean.replace(new RegExp(`${PH_OPEN}(\\d+)${PH_CLOSE}`, 'g'), (_m, i: string) => {
+  // Les images locales ne sont pas chargées par le navigateur : une image transparente les remplace jusqu'à leur résolution
+  const safe = clean.replace(/<img([^>]*?) src="(media:[^"]*)"/g, `<img$1 src="${BLANK}" data-src="$2"`)
+  return safe.replace(new RegExp(`${PH_OPEN}(\\d+)${PH_CLOSE}`, 'g'), (_m, i: string) => {
     const m = maths[Number(i)]
     try {
       return katex.renderToString(m.tex, { displayMode: m.display, throwOnError: false, output: 'html', strict: 'ignore' })
