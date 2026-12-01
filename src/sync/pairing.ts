@@ -241,11 +241,21 @@ export function shareText(code: string): string {
 }
 
 /**
- * Retrouve le code dans un texte collé (message complet, retours à la ligne, texte autour).
- * Un code est une suite de groupes de 4 caractères séparés par des tirets ; on prend la suite la plus longue.
+ * Retrouve le code dans un texte collé : message complet, retours à la ligne, groupes séparés par des tirets,
+ * des espaces ou des retours à la ligne (selon la façon dont il a été copié). La somme de contrôle sert de juge :
+ * on essaie les suites candidates en retirant au besoin un ou deux mots parasites au début ou à la fin.
  */
 export function extractCode(text: string): string {
-  const runs = text.match(/(?:[0-9A-Za-z]{1,4}-\s*){10,}[0-9A-Za-z]{1,4}/g)
-  if (!runs) return text
-  return runs.sort((a, b) => b.length - a.length)[0]
+  const runs = text.match(/(?:[0-9A-Za-z]{4}[-\s]+){10,}[0-9A-Za-z]{1,4}/g) ?? []
+  const candidates = runs.sort((a, b) => b.length - a.length)
+  for (const run of candidates) {
+    const tokens = run.split(/[-\s]+/).filter(Boolean)
+    for (let head = 0; head <= 3; head++) {
+      for (let tail = 0; tail <= 3; tail++) {
+        const part = tokens.slice(head, tokens.length - tail).join('')
+        if (part.length > 20 && decodePairing(part).ok) return part
+      }
+    }
+  }
+  return candidates[0] ?? text
 }

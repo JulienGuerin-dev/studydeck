@@ -6,6 +6,9 @@
    Windows SmartScreen peut afficher « Windows a protégé votre ordinateur » (l'application n'est pas signée numériquement) : cliquez sur **Informations complémentaires → Exécuter quand même**.
 
 ## Méthode « vrai logiciel » (raccourcis Bureau + menu Démarrer)
+**Le plus simple : double-cliquez sur `Installer-StudyDeck.bat`** (fermez StudyDeck avant). Il copie le logiciel dans `%LOCALAPPDATA%\StudyDeck` et crée les raccourcis ; refaites-le avec chaque nouvelle version. Si Windows SmartScreen s'affiche : Informations complémentaires → Exécuter quand même.
+
+Alternative avec PowerShell (si l'exécution de scripts est bloquée, ouvrez PowerShell dans le dossier et tapez `powershell -ExecutionPolicy Bypass -File .\Installer-StudyDeck.ps1`) :
 Dans le dossier extrait, faites un clic droit sur **`Installer-StudyDeck.ps1` → Exécuter avec PowerShell**. Le script copie l'application dans `%LOCALAPPDATA%\StudyDeck` et crée les raccourcis. Désinstallation : supprimez ce dossier et les raccourcis.
 
 ## Où sont mes données ?

@@ -32,9 +32,9 @@ function CodeActions({ code }: { code: string }) {
   )
 }
 
+/** Le code est affiché en UN seul texte, groupes séparés par des tirets : une sélection/copie manuelle donne le bon format. */
 function CodeBlock({ code }: { code: string }) {
-  const groups = formatCode(code).split('-')
-  return <div className="code-groups" aria-label="Code à saisir">{groups.map((g, i) => <span key={i}>{g}</span>)}</div>
+  return <div className="code-groups" aria-label="Code à saisir">{formatCode(code)}</div>
 }
 
 export function WifiSync() {
@@ -46,6 +46,7 @@ export function WifiSync() {
   const [typed, setTyped] = useState('')
   const [scan, setScan] = useState(false)
   const [scanError, setScanError] = useState('')
+  const [hostScan, setHostScan] = useState(false)
   const [status, setStatus] = useState('')
   const [plan, setPlan] = useState<SyncPlan | null>(null)
   const [choice, setChoice] = useState<Resolutions>({})
@@ -75,7 +76,7 @@ export function WifiSync() {
     const t = setInterval(() => setTick((x) => x + 1), 1000)
     return () => clearInterval(t)
   }, [phase])
-  const reset = () => { cleanup(); setPhase('idle'); setCode(''); setQr(''); setTyped(''); setScan(false); setScanError(''); setPlan(null); setChoice({}); setResult(''); setError(''); setStatus(''); setPath('') }
+  const reset = () => { cleanup(); setPhase('idle'); setCode(''); setQr(''); setTyped(''); setScan(false); setHostScan(false); setScanError(''); setPlan(null); setChoice({}); setResult(''); setError(''); setStatus(''); setPath('') }
   const fail = (e: unknown) => { cleanup(); setError((e as Error).message || String(e)); setPhase('error') }
 
   const ui: LiveUi = {
@@ -128,8 +129,9 @@ export function WifiSync() {
       const g = await joinHost(text)
       guestRef.current = g
       setCode(g.code); setScan(false)
+      setQr(await QRCode.toDataURL(g.code, { errorCorrectionLevel: 'L', margin: 2, width: 360 }))
       releaseCam.current?.(); releaseCam.current = null // la caméra n'est plus nécessaire
-      setDeadline(Date.now() + 180_000); setPhase('guest-code')
+      setDeadline(Date.now() + 300_000); setPhase('guest-code')
       const { channel, pc } = await g.connected()
       await launch(new Wire(channel), pc, 'guest')
     } catch (e) { fail(e) }
@@ -205,7 +207,13 @@ export function WifiSync() {
           <textarea className="mono code-input" rows={3} value={typed} autoFocus placeholder="K7QP-2MXA-…" spellCheck={false} autoCapitalize="characters"
             onChange={(e) => onAnswerTyped(e.target.value)} />
           <div className="muted small">{typed && (typedState?.ok ? (typedState.info.role === 'answer' ? 'Code valide.' : 'Ceci est le code de départ : saisissez le code de RÉPONSE affiché par l\'autre appareil.') : `${typedMsg} (${normalizeCode(typedCode).length} caractères saisis)`)}</div>
-          <div className="actions"><button className="primary" onClick={() => paste(onAnswerTyped)}>Coller le code</button><button onClick={reset}>Annuler</button></div>
+          {hostScan && <QrScanner onCode={(c, release) => { release(); setHostScan(false); onAnswerTyped(c) }} onError={(m) => { setScanError(m); setHostScan(false) }} />}
+          {scanError && <div className="alert warn">{scanError}</div>}
+          <div className="actions">
+            <button className="primary" onClick={() => paste(onAnswerTyped)}>Coller le code</button>
+            <button onClick={() => { setScanError(''); setHostScan((v) => !v) }}>{hostScan ? 'Arrêter la caméra' : 'Scanner le QR de réponse (caméra)'}</button>
+            <button onClick={reset}>Annuler</button>
+          </div>
         </>
       )}
 
@@ -236,6 +244,8 @@ export function WifiSync() {
       {phase === 'guest-code' && (
         <>
           <p><strong>Code de réponse :</strong> envoyez-le à l'autre appareil (zone « Étape 2 ») : copiez-le puis collez-le dans une messagerie, ou tapez-le. La connexion démarre dès qu'il est correctement reçu.</p>
+          <p className="muted small">Si l'autre appareil a une caméra, il peut aussi <strong>scanner ce QR code</strong> (bouton « Scanner le QR de réponse » à l'étape 2).</p>
+          <div className="qr-wrap"><img src={qr} alt="QR code de réponse" width={240} height={240} /></div>
           <CodeActions code={code} />
           <CodeBlock code={code} />
           {(() => { void tick; const left = Math.max(0, Math.round((deadline - Date.now()) / 1000)); return <p className="muted">{left > 0 ? `En attente de l'autre appareil… il reste ${Math.floor(left / 60)} min ${String(left % 60).padStart(2, '0')} s.` : 'Délai dépassé : recommencez.'}</p> })()}

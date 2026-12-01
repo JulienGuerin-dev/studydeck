@@ -74,3 +74,11 @@ Titres affichés dans la bibliothèque, ▼ qui réordonne, mode Défilement : c
 
 ## Non vérifié sur le matériel
 Glisser-déposer de cartes et redimensionnement d'image au doigt sur iPhone (les boutons ▲ ▼ et la poignée tactile sont prévus pour cela), performances du mode Défilement sur de très gros dossiers.
+
+---
+# Mise à jour v1.3.1
+
+- Délai d'appairage porté à **5 minutes** ; QR code de **réponse** affiché par l'appareil qui rejoint ; l'hôte peut le **scanner** (caméra) en plus de coller/saisir.
+- Code affiché en un seul texte à tirets (copie directe correcte). L'extraction accepte tirets, espaces, retours à la ligne, préfixes parasites (7 variantes testées, somme de contrôle comme juge).
+- Consigne IA remplacée par la version de l'utilisateur (incluant les 3 questions préalables).
+- Tests automatisés : 104 / 104.

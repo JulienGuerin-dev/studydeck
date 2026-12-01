@@ -75,3 +75,20 @@ describe('Copier / coller', () => {
     expect(decodePairing(extractCode(code)).ok).toBe(true) // sans tirets : repli sur le texte entier
   })
 })
+
+describe('Extraction du code : espaces, tirets, retours à la ligne, texte parasite', () => {
+  const code = encodePairing(base)
+  const groups = (code.match(/.{1,4}/g) ?? [])
+  it.each([
+    ['tirets', groups.join('-')],
+    ['espaces', groups.join(' ')],
+    ['retours à la ligne', groups.join('\n')],
+    ['espaces multiples et tirets mélangés', groups.map((g, i) => g + (i % 3 ? ' ' : ' - ')).join('')],
+    ['message avec préfixe de 4 lettres', 'Code ' + groups.join(' ') + ' merci'],
+    ['message « StudyDeck : … »', 'StudyDeck : ' + groups.join('-')],
+    ['sans séparateur', code],
+  ])('%s', (_name, text) => {
+    const r = decodePairing(extractCode(text))
+    expect(r.ok && r.info).toEqual(base)
+  })
+})
